@@ -64,13 +64,30 @@ def _get_install_error_message() -> str | None:
 
 
 def _get_hr_fix_prompts(
+    prompt_generator,
     prompts: list[str],
     original_hr_prompt: str,
     original_prompt: str,
+    num_prompts: int,
+    seeds: list[int] | None,
 ) -> list[str]:
     if original_prompt == original_hr_prompt:
         return list(prompts)
-    return repeat_iterable_to_length([original_hr_prompt], len(prompts))
+
+    if prompt_generator is None:
+        return repeat_iterable_to_length([original_hr_prompt], num_prompts)
+
+    try:
+        generated = prompt_generator.generate(
+            original_hr_prompt,
+            num_prompts,
+            seeds=seeds,
+        )
+    except GeneratorException as e:
+        logger.exception(e)
+        generated = None
+
+    return repeat_iterable_to_length(generated or [original_hr_prompt], num_prompts)
 
 
 def get_magic_prompt_device() -> torch.device:
@@ -422,6 +439,9 @@ class Script(scripts.Script):
         if self._auto_purge_cache:
             self._wildcard_manager.clear_cache()
 
+        generator = None
+        negative_generator = None
+
         try:
             logger.debug("Creating generator")
 
@@ -534,15 +554,22 @@ class Script(scripts.Script):
         p.prompt = original_prompt
 
         if hr_fix_enabled:
+            hr_seeds = None if unlink_seed_from_prompt else p.all_seeds
             p.all_hr_prompts = _get_hr_fix_prompts(
+                generator,
                 all_prompts,
                 original_hr_prompt,
                 original_prompt,
+                updated_count,
+                hr_seeds,
             )
             p.all_hr_negative_prompts = _get_hr_fix_prompts(
+                negative_generator,
                 all_negative_prompts,
                 original_negative_hr_prompt,
                 original_negative_prompt,
+                updated_count,
+                hr_seeds if original_negative_hr_prompt else None,
             )
 
 
